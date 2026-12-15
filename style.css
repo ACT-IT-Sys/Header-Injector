@@ -341,3 +341,10 @@ input[type="color"] {
     border-bottom: 1px solid var(--border);
   }
 }
+
+/* PATRA */
+body > header > div:nth-child(1),
+body > main > aside > div:nth-child(4),
+#eyedropHint {
+  display: none;
+}

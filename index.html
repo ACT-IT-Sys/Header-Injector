@@ -26,11 +26,54 @@
           download the stamped result
         </div>
       </div>
-      <div class="actions">
-        <button type="button" id="downloadBtn" class="success" disabled>
-          Download stamped PDF
+
+      <div class="row">
+        <input
+          type="number"
+          id="maxHeightInput"
+          min="20"
+          max="400"
+          step="1"
+          value="90"
+          style="flex: 1"
+        />
+        <button type="button" id="fitWidthBtn" class="secondary">
+          Fit width
         </button>
-        <button type="button" id="clearBtn" class="secondary">Clear</button>
+      </div>
+
+      <div class="section">
+        <!-- <label for="bgColor">Background color</label> -->
+        <div class="row">
+          <input
+            type="color"
+            id="bgColor"
+            value="#ffffff"
+            aria-label="Background color"
+          />
+          <input
+            type="text"
+            id="bgHex"
+            value="#FFFFFF"
+            maxlength="7"
+            spellcheck="false"
+            style="flex: 1"
+          />
+          <button
+            type="button"
+            id="eyedropBtn"
+            class="secondary"
+            title="Pick a color from the screen"
+          >
+            Eyedropper
+          </button>
+        </div>
+        <div class="hint" id="eyedropHint"></div>
+      </div>
+
+      <div class="section">
+        <!-- <label for="styleSelect">Header style</label> -->
+        <select id="styleSelect"></select>
       </div>
     </header>
 
@@ -52,10 +95,10 @@
           />
         </div>
 
-        <div class="section">
+        <!-- <div class="section">
           <label for="styleSelect">Header style</label>
           <select id="styleSelect"></select>
-        </div>
+        </div> -->
 
         <div class="section">
           <label for="positionSelect">Position</label>
@@ -84,24 +127,20 @@
         <div class="section">
           <div class="checkbox-row">
             <input type="checkbox" id="overlapCb" />
-            <label for="overlapCb"
-              >Overlap content (draw header on top of the page)</label
-            >
+            <label for="overlapCb">Overlap</label>
           </div>
           <div class="checkbox-row">
             <input type="checkbox" id="fillBehindCb" checked />
-            <label for="fillBehindCb"
-              >Paint background strip behind header</label
-            >
+            <label for="fillBehindCb">Header Background</label>
           </div>
-          <div class="hint">
+          <!-- <div class="hint">
             Off: the header is placed in an extra band added to the page height.
             On: it is drawn over the page; drag it past an edge and the page
             grows to fit.
-          </div>
+          </div> -->
         </div>
 
-        <div class="section">
+        <!-- <div class="section">
           <label for="bgColor">Background color</label>
           <div class="row">
             <input
@@ -128,10 +167,10 @@
             </button>
           </div>
           <div class="hint" id="eyedropHint"></div>
-        </div>
+        </div> -->
 
         <div class="section">
-          <label for="maxHeightInput">Max header height (pt)</label>
+          <!-- <label for="maxHeightInput">Max header height (pt)</label>
           <div class="row">
             <input
               type="number"
@@ -145,15 +184,16 @@
             <button type="button" id="fitWidthBtn" class="secondary">
               Fit width
             </button>
-          </div>
+          </div> -->
           <div class="checkbox-row">
             <input type="checkbox" id="horizontalLockCb" checked />
-            <label for="horizontalLockCb">Horizontal lock (vertical drag only + resize from center)</label>
+            <label for="horizontalLockCb">Horizontal lock</label>
           </div>
-          <div class="hint">
-            When locked: you can only drag the header up/down, and resizing width expands or shrinks from the center.
-            Fit width sets the header to full page width; Reset returns it to the max height.
-          </div>
+          <!-- <div class="hint">
+            When locked: you can only drag the header up/down, and resizing
+            width expands or shrinks from the center. Fit width sets the header
+            to full page width; Reset returns it to the max height.
+          </div> -->
         </div>
 
         <div class="status" id="status"></div>
@@ -173,9 +213,15 @@
             <span id="pageInfo">—</span>
             <button type="button" id="nextPageBtn" class="secondary">▶</button>
           </div>
-          <span class="sub" style="color: var(--muted); font-size: 0.8rem"
+          <div class="actions">
+            <button type="button" id="downloadBtn" class="success" disabled>
+              Download stamped PDF
+            </button>
+            <button type="button" id="clearBtn" class="secondary">Clear</button>
+          </div>
+          <!-- <span class="sub" style="color: var(--muted); font-size: 0.8rem"
             >Drag the header to move · drag corners to resize</span
-          >
+          > -->
         </div>
 
         <div class="canvas-wrap" id="canvasWrap">

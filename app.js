@@ -41,6 +41,11 @@
     resizing: null,
     dragStart: null,
     picking: false,
+    // Marks (sign / stamp)
+    marks: {
+      sign: { image: null, aspect: 1, globalPos: null, local: {} },
+      stamp: { image: null, aspect: 1, globalPos: null, local: {} },
+    },
   };
 
   // ---------- DOM ----------
@@ -67,6 +72,14 @@
   const stage = $("#stage");
   const headerOverlay = $("#headerOverlay");
   const headerImg = $("#headerImg");
+  const signOverlay = $("#signOverlay");
+  const signImg = $("#signImg");
+  const stampOverlay = $("#stampOverlay");
+  const stampImg = $("#stampImg");
+  const signEnabledCb = $("#signEnabledCb");
+  const signGlobalCb = $("#signGlobalCb");
+  const stampEnabledCb = $("#stampEnabledCb");
+  const stampGlobalCb = $("#stampGlobalCb");
   const pageInfo = $("#pageInfo");
   const prevPageBtn = $("#prevPageBtn");
   const nextPageBtn = $("#nextPageBtn");
@@ -204,6 +217,92 @@
     return true; // all
   }
 
+  // ---------- Marks (sign / stamp) ----------
+  const MARKS = ["sign", "stamp"];
+  const markOverlay = { sign: signOverlay, stamp: stampOverlay };
+  const markImg = { sign: signImg, stamp: stampImg };
+  const markEnabled = { sign: signEnabledCb, stamp: stampEnabledCb };
+  const markGlobal = { sign: signGlobalCb, stamp: stampGlobalCb };
+
+  function defaultMarkPos(kind) {
+    const c = CFG[kind] || {};
+    const w = c.defaultW || 120;
+    return { x: c.defaultX ?? 40, y: c.defaultY ?? 40, w };
+  }
+
+  function getMarkPos(kind, pageIndex) {
+    const m = state.marks[kind];
+    const global = markGlobal[kind] && markGlobal[kind].checked;
+    if (global) return m.globalPos || defaultMarkPos(kind);
+    return m.local[pageIndex] || m.globalPos || defaultMarkPos(kind);
+  }
+
+  function setMarkPos(kind, pageIndex, pos) {
+    const m = state.marks[kind];
+    const global = markGlobal[kind] && markGlobal[kind].checked;
+    if (global) m.globalPos = pos;
+    else m.local[pageIndex] = pos;
+  }
+
+  async function loadMark(kind) {
+    const c = CFG[kind];
+    if (!c || !c.imageUrl) return;
+    try {
+      const img = await loadImage(c.imageUrl);
+      const bytes = await (await fetch(c.imageUrl)).arrayBuffer();
+      state.marks[kind].image = {
+        image: img,
+        bytes: new Uint8Array(bytes),
+        type: "png",
+      };
+      state.marks[kind].aspect = img.naturalHeight / img.naturalWidth;
+      state.marks[kind].globalPos = defaultMarkPos(kind);
+      markImg[kind].src = c.imageUrl;
+    } catch (err) {
+      console.warn("Failed to load " + kind, err);
+    }
+  }
+
+  function updateMarkOverlays(L) {
+    const pageIndex = state.currentPreviewPage - 1;
+    MARKS.forEach((kind) => {
+      const ov = markOverlay[kind];
+      const enabled = markEnabled[kind] && markEnabled[kind].checked && state.marks[kind].image;
+      if (!enabled || !L) {
+        ov.style.display = "none";
+        return;
+      }
+      const pos = getMarkPos(kind, pageIndex);
+      const h = pos.w * state.marks[kind].aspect;
+      ov.style.display = "block";
+      ov.style.left = (pos.x / L.outW) * 100 + "%";
+      ov.style.top = ((L.outH - pos.y - h) / L.outH) * 100 + "%";
+      ov.style.width = (pos.w / L.outW) * 100 + "%";
+      ov.style.height = (h / L.outH) * 100 + "%";
+    });
+  }
+
+  function setupMarkDrag(kind) {
+    const ov = markOverlay[kind];
+    ov.addEventListener("pointerdown", (e) => {
+      if (!state.layout) return;
+      state.draggingMark = kind;
+      const pos = getMarkPos(kind, state.currentPreviewPage - 1);
+      state.dragStart = {
+        mx: e.clientX,
+        my: e.clientY,
+        pos: { ...pos },
+        scale: displayScale(),
+      };
+      ov.classList.add("active");
+      try { ov.setPointerCapture(e.pointerId); } catch (_) {}
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  }
+
+  // ---------- Helpers (continued) ----------
+
   function getSettings() {
     return {
       overlap: overlapCb.checked,
@@ -223,6 +322,21 @@
     );
   }
 
+  function getSelectedPaper() {
+    const sizes = CFG.paperSizes || {};
+    const key = (document.getElementById("paperSelect") || {}).value || CFG.defaultPaper || "F4";
+    return sizes[key] || sizes.F4 || { width: 595.28, height: 935.43 };
+  }
+
+  /** Aspect-locked fit: prefer height, fall back to width if height-fit would overflow. Never crops. */
+  function fitInside(origW, origH, targetW, targetH) {
+    if (origW <= 0 || origH <= 0) return { scale: 1, w: origW, h: origH };
+    const scaleH = targetH / origH;
+    const scaleW = targetW / origW;
+    const scale = Math.min(scaleH, scaleW); // height preferred; width fallback prevents crop
+    return { scale, w: origW * scale, h: origH * scale };
+  }
+
   // ---------- Layout engine (shared by preview and export) ----------
   /**
    * @param pw,ph   visual page size in points
@@ -233,66 +347,128 @@
    *   strip = optional full-width background strip behind the header (overlap mode)
    */
   function computeLayout(pw, ph, apply, S) {
-    const k = pw / (state.refW || pw);
+    const fitting = CFG.fitToPaper !== false;
+    const paper = fitting ? getSelectedPaper() : null;
+    const outW = paper ? paper.width : pw;
+    const outH = paper ? paper.height : ph;
+    const k = outW / (state.refW || outW);
+
     const none = {
-      outW: pw,
-      outH: ph,
+      outW,
+      outH,
       pageX: 0,
       pageY: 0,
+      contentW: pw,
+      contentH: ph,
+      contentScale: 1,
       stamp: null,
       rects: [],
       strip: null,
       k,
     };
-    if (!apply || !state.header) return none;
-
-    const w = clamp(state.metrics.w * k, 1, pw);
-    const h = w * state.aspect;
-    const x = clamp(state.metrics.x * k, 0, pw - w);
-    const top = S.position === "top";
-
-    let outH,
-      pageY,
-      stampY,
-      extTop = 0,
-      extBottom = 0;
-    if (S.overlap) {
-      // Header sits on the page; the page only grows for the part that hangs past an edge.
-      const gap = clamp(state.metrics.gap * k, -h, ph);
-      const yBot = top ? ph - gap - h : gap;
-      extTop = Math.max(0, yBot + h - ph);
-      extBottom = Math.max(0, -yBot);
-      pageY = extBottom;
-      outH = ph + extTop + extBottom;
-      stampY = yBot + extBottom;
-    } else {
-      // Header gets its own band; the page grows by exactly the band height.
-      const pad = PAD * k;
-      const band = h + 2 * pad;
-      if (top) {
-        extTop = band;
-        pageY = 0;
-        stampY = ph + pad;
-      } else {
-        extBottom = band;
-        pageY = band;
-        stampY = pad;
+    if (!apply || !state.header) {
+      if (fitting) {
+        const fit = fitInside(pw, ph, outW, outH);
+        none.contentScale = fit.scale;
+        none.contentW = fit.w;
+        none.contentH = fit.h;
+        none.pageX = (outW - fit.w) / 2;
+        none.pageY = (outH - fit.h) / 2;
       }
-      outH = ph + band;
+      return none;
     }
 
+    const w = clamp(state.metrics.w * k, 1, outW);
+    const h = w * state.aspect;
+    const x = clamp(state.metrics.x * k, 0, outW - w);
+    const top = S.position === "top";
+    const pad = PAD * k;
+
+    let pageX = 0,
+      pageY = 0,
+      contentW = pw,
+      contentH = ph,
+      contentScale = 1,
+      stampY,
+      band = 0;
+
+    if (fitting) {
+      // Paper is the minimum size. Content fits inside it.
+      // Overlap: if the header hangs past an edge, the page grows (same as non-fit).
+      const gap = state.metrics.gap * k;
+      if (S.overlap) {
+        const yBot = top ? outH - gap - h : gap;
+        const extTop = Math.max(0, yBot + h - outH);
+        const extBottom = Math.max(0, -yBot);
+        stampY = yBot + extBottom;
+        none.outH = outH + extTop + extBottom;
+        none.extBottom = extBottom;
+        none.extTop = extTop;
+        const fit = fitInside(pw, ph, outW, outH);
+        contentScale = fit.scale;
+        contentW = fit.w;
+        contentH = fit.h;
+        pageX = (outW - contentW) / 2;
+        pageY = extBottom + (outH - contentH) / 2;
+      } else {
+        band = h + 2 * pad;
+        const usableH = Math.max(outH - band, 1);
+        const fit = fitInside(pw, ph, outW, usableH);
+        contentScale = fit.scale;
+        contentW = fit.w;
+        contentH = fit.h;
+        pageX = (outW - contentW) / 2;
+        pageY = top ? (usableH - contentH) / 2 : band + (usableH - contentH) / 2;
+        const bandY = top ? outH - band : 0;
+        stampY = clamp(bandY + (top ? band - pad - h - gap : pad + gap), bandY, bandY + band - h);
+      }
+    } else if (S.overlap) {
+      const gap = clamp(state.metrics.gap * k, -h, ph);
+      const yBot = top ? ph - gap - h : gap;
+      const extTop = Math.max(0, yBot + h - ph);
+      const extBottom = Math.max(0, -yBot);
+      pageY = extBottom;
+      stampY = yBot + extBottom;
+      none.outH = ph + extTop + extBottom;
+    } else {
+      band = h + 2 * pad;
+      if (top) {
+        pageY = 0;
+        stampY = ph + pad;
+        none.outH = ph + band;
+      } else {
+        pageY = band;
+        stampY = pad;
+        none.outH = ph + band;
+      }
+    }
+
+    const finalOutH = none.outH;
     const rects = [];
-    if (extTop > 0)
-      rects.push({ x: 0, y: pageY + ph - EPS, w: pw, h: extTop + EPS });
-    if (extBottom > 0) rects.push({ x: 0, y: 0, w: pw, h: extBottom + EPS });
-    const strip =
-      S.overlap && S.fillBehind ? { x: 0, y: stampY, w: pw, h } : null;
+    if (fitting && S.overlap) {
+      const eb = none.extBottom || 0;
+      const et = none.extTop || 0;
+      if (eb > 0) rects.push({ x: 0, y: 0, w: outW, h: eb + EPS });
+      if (et > 0) rects.push({ x: 0, y: eb + outH - EPS, w: outW, h: et + EPS });
+    } else if (!fitting) {
+      if (pageY > 0) rects.push({ x: 0, y: 0, w: outW, h: pageY + EPS });
+      const topExt = finalOutH - pageY - ph;
+      if (topExt > 0) rects.push({ x: 0, y: pageY + ph - EPS, w: outW, h: topExt + EPS });
+    } else if (band > 0) {
+      const bandY = top ? outH - band : 0;
+      rects.push({ x: 0, y: bandY, w: outW, h: band + EPS });
+    }
+
+    const strip = S.overlap && S.fillBehind ? { x: 0, y: stampY, w: outW, h } : null;
 
     return {
-      outW: pw,
-      outH,
-      pageX: 0,
+      outW,
+      outH: finalOutH,
+      pageX,
       pageY,
+      contentW,
+      contentH,
+      contentScale,
       stamp: { x, y: stampY, w, h },
       rects,
       strip,
@@ -320,6 +496,13 @@
     fillBehindCb.checked = CFG.defaultFillBehind !== false;
     maxHeightInput.value = CFG.defaultMaxHeight || 90;
     positionSelect.value = CFG.defaultPosition || "top";
+    const paperSelect = document.getElementById("paperSelect");
+    if (paperSelect && CFG.defaultPaper) paperSelect.value = CFG.defaultPaper;
+    // Sign / Stamp defaults from config
+    if (signEnabledCb) signEnabledCb.checked = CFG.sign?.enabled !== false;
+    if (signGlobalCb) signGlobalCb.checked = CFG.sign?.global !== false;
+    if (stampEnabledCb) stampEnabledCb.checked = CFG.stamp?.enabled !== false;
+    if (stampGlobalCb) stampGlobalCb.checked = CFG.stamp?.global !== false;
     setBackground(normalizeHex(CFG.defaultBackground) || "#ffffff", false);
 
     eyedropHint.textContent = window.EyeDropper
@@ -503,23 +686,19 @@
     };
 
     ctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
-    L.rects.forEach((r) => fill(r, S.bg)); // added height
-    const pageTop = (L.outH - L.pageY - state.pageH) * rs; // white paper + original page
+    L.rects.forEach((r) => fill(r, S.bg));
+    // Content area (white paper behind the scaled page)
+    const contentTop = (L.outH - L.pageY - L.contentH) * rs;
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(
-      0,
-      pageTop + EPS * rs,
-      state.pageW * rs,
-      state.pageH * rs - EPS * rs,
-    );
+    ctx.fillRect(L.pageX * rs, contentTop, L.contentW * rs, L.contentH * rs);
     ctx.drawImage(
       state.pageBitmap,
-      0,
-      pageTop,
-      state.pageW * rs,
-      state.pageH * rs,
+      L.pageX * rs,
+      contentTop,
+      L.contentW * rs,
+      L.contentH * rs,
     );
-    if (L.strip) fill(L.strip, S.bg); // strip behind header (overlap)
+    if (L.strip) fill(L.strip, S.bg);
 
     // Responsive stage: CSS width follows the container, overlay uses % so it can never drift
     const avail = Math.max(200, canvasWrap.clientWidth - 34);
@@ -543,6 +722,7 @@
     pageInfo.textContent =
       `Page ${state.currentPreviewPage} / ${state.totalPages}` +
       (state.header && !stamped ? " · not stamped" : "");
+    updateMarkOverlays(L);
   }
 
   // ---------- Header loading ----------
@@ -662,7 +842,7 @@
       top: positionSelect.value !== "bottom",
       scale: displayScale(),
       k: state.layout.k,
-      phRef: state.pageH / state.layout.k,
+      phRef: (CFG.fitToPaper !== false ? (getSelectedPaper().height || state.pageH) : state.pageH) / state.layout.k,
     };
     headerOverlay.classList.add("active");
     try {
@@ -672,6 +852,21 @@
   });
 
   window.addEventListener("pointermove", (e) => {
+    if (state.draggingMark && state.dragStart) {
+      const d = state.dragStart;
+      const dx = (e.clientX - d.mx) / d.scale;
+      const dy = -(e.clientY - d.my) / d.scale;
+      const L = state.layout;
+      const kind = state.draggingMark;
+      const aspect = state.marks[kind].aspect;
+      const w = d.pos.w;
+      const h = w * aspect;
+      const x = clamp(d.pos.x + dx, 0, (L ? L.outW : 595) - w);
+      const y = clamp(d.pos.y + dy, 0, (L ? L.outH : 935) - h);
+      setMarkPos(kind, state.currentPreviewPage - 1, { x, y, w });
+      updateMarkOverlays(L);
+      return;
+    }
     if ((!state.dragging && !state.resizing) || !state.dragStart) return;
     const d = state.dragStart;
     const dx = (e.clientX - d.mx) / d.scale / d.k; // reference points, x right
@@ -706,10 +901,12 @@
 
     state.metrics.w = w;
     state.metrics.x = clamp(x, 0, state.refW - w);
-    if (d.overlap) {
+    // Vertical drag: update gap (used by both normal and paper-fit modes)
+    if (d.overlap || (CFG.fitToPaper !== false)) {
       const h = w * state.aspect;
-      const gap = d.top ? d.phRef - yBot - h : yBot;
-      state.metrics.gap = clamp(gap, -h, d.phRef); // may hang past an edge → page grows
+      const refH = d.phRef;
+      const gap = d.top ? refH - yBot - h : yBot;
+      state.metrics.gap = clamp(gap, -h, refH);
     }
     compose();
   });
@@ -717,11 +914,19 @@
   function endPointer() {
     state.dragging = false;
     state.resizing = null;
+    state.draggingMark = null;
     state.dragStart = null;
     headerOverlay.classList.remove("active");
+    MARKS.forEach((k) => markOverlay[k].classList.remove("active"));
   }
   window.addEventListener("pointerup", endPointer);
   window.addEventListener("pointercancel", endPointer);
+
+  MARKS.forEach(setupMarkDrag);
+  MARKS.forEach((kind) => {
+    if (markEnabled[kind]) markEnabled[kind].addEventListener("change", compose);
+    if (markGlobal[kind]) markGlobal[kind].addEventListener("change", compose);
+  });
 
   new ResizeObserver(() => compose()).observe(canvasWrap);
 
@@ -775,6 +980,8 @@
     state.metrics.gap = 0;
     compose();
   });
+  const paperSelectEl = document.getElementById("paperSelect");
+  if (paperSelectEl) paperSelectEl.addEventListener("change", compose);
   overlapCb.addEventListener("change", () => {
     state.metrics.gap = 0;
     updateModeControls();
@@ -908,6 +1115,18 @@
       });
       const outDoc = await PDFDocument.create();
       const stampImg = await embedHeader(outDoc);
+      const markImages = {};
+      for (const kind of MARKS) {
+        const m = state.marks[kind];
+        if (m.image && markEnabled[kind] && markEnabled[kind].checked) {
+          try {
+            markImages[kind] = await outDoc.embedPng(m.image.bytes);
+          } catch (_) {
+            const png = await rasterizeToPng(m.image.bytes, "image/png");
+            markImages[kind] = await outDoc.embedPng(png);
+          }
+        }
+      }
       const srcPages = srcDoc.getPages();
       const total = srcPages.length;
       const specificSet = parseSpecificPages(S.specific, total);
@@ -946,30 +1165,40 @@
           }),
         );
 
-        // 2) original page, honouring its /Rotate
-        const base = { width: bw, height: bh };
+        // 2) original page, scaled to fit and honouring /Rotate
+        const dw = L.contentW;
+        const dh = L.contentH;
         if (rot === 90)
           page.drawPage(emb, {
-            ...base,
             x: L.pageX,
-            y: L.pageY + bw,
+            y: L.pageY + dw,
+            width: dh,
+            height: dw,
             rotate: degrees(-90),
           });
         else if (rot === 180)
           page.drawPage(emb, {
-            ...base,
-            x: L.pageX + bw,
-            y: L.pageY + bh,
+            x: L.pageX + dw,
+            y: L.pageY + dh,
+            width: dw,
+            height: dh,
             rotate: degrees(180),
           });
         else if (rot === 270)
           page.drawPage(emb, {
-            ...base,
-            x: L.pageX + bh,
+            x: L.pageX + dh,
             y: L.pageY,
+            width: dh,
+            height: dw,
             rotate: degrees(-270),
           });
-        else page.drawPage(emb, { ...base, x: L.pageX, y: L.pageY });
+        else
+          page.drawPage(emb, {
+            x: L.pageX,
+            y: L.pageY,
+            width: dw,
+            height: dh,
+          });
 
         // 3) optional strip behind the header, then 4) the header itself
         if (L.strip)
@@ -989,6 +1218,21 @@
             height: L.stamp.h,
             opacity,
           });
+
+        // Sign & Stamp marks
+        for (const kind of MARKS) {
+          const img = markImages[kind];
+          if (!img) continue;
+          const pos = getMarkPos(kind, i);
+          const mh = pos.w * state.marks[kind].aspect;
+          page.drawImage(img, {
+            x: pos.x,
+            y: pos.y,
+            width: pos.w,
+            height: mh,
+            opacity,
+          });
+        }
       }
 
       const bytes = await outDoc.save();
@@ -1034,6 +1278,8 @@
   // ---------- Boot ----------
   document.addEventListener("DOMContentLoaded", () => {
     initUI();
+    // Load sign & stamp assets
+    Promise.all(MARKS.map(loadMark)).then(() => compose());
     const def = (CFG.headerStyles || []).find(
       (s) => s.id === CFG.defaultStyleId,
     );

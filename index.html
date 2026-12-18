@@ -101,6 +101,19 @@
         </div> -->
 
         <div class="section">
+          <label for="paperSelect">Paper size</label>
+          <select id="paperSelect">
+            <option value="F4">F4 (210 × 330 mm)</option>
+            <option value="A4">A4 (210 × 297 mm)</option>
+            <option value="Letter">Letter (8.5 × 11 in)</option>
+          </select>
+          <div class="hint">
+            Content is scaled to fit inside the paper (aspect locked, never
+            cropped).
+          </div>
+        </div>
+
+        <div class="section">
           <label for="positionSelect">Position</label>
           <select id="positionSelect">
             <option value="top">Top (header)</option>
@@ -169,22 +182,9 @@
           <div class="hint" id="eyedropHint"></div>
         </div> -->
 
+        <!-- sign/stamp controls live in the preview toolbar (visible) -->
+
         <div class="section">
-          <!-- <label for="maxHeightInput">Max header height (pt)</label>
-          <div class="row">
-            <input
-              type="number"
-              id="maxHeightInput"
-              min="20"
-              max="400"
-              step="1"
-              value="90"
-              style="flex: 1"
-            />
-            <button type="button" id="fitWidthBtn" class="secondary">
-              Fit width
-            </button>
-          </div> -->
           <div class="checkbox-row">
             <input type="checkbox" id="horizontalLockCb" checked />
             <label for="horizontalLockCb">Horizontal lock</label>
@@ -222,6 +222,31 @@
           <!-- <span class="sub" style="color: var(--muted); font-size: 0.8rem"
             >Drag the header to move · drag corners to resize</span
           > -->
+          <div class="section">
+            <div class="checkbox-row">
+              <input type="checkbox" id="signEnabledCb" checked />
+              <label for="signEnabledCb">Sign</label>
+              <span style="flex: 1"></span>
+              <input type="checkbox" id="signGlobalCb" checked />
+              <label
+                for="signGlobalCb"
+                title="On = shared position for all pages"
+                >Global</label
+              >
+            </div>
+
+            <div class="checkbox-row">
+              <input type="checkbox" id="stampEnabledCb" checked />
+              <label for="stampEnabledCb">Stamp</label>
+              <span style="flex: 1"></span>
+              <input type="checkbox" id="stampGlobalCb" checked />
+              <label
+                for="stampGlobalCb"
+                title="On = shared position for all pages"
+                >Global</label
+              >
+            </div>
+          </div>
         </div>
 
         <div class="canvas-wrap" id="canvasWrap">
@@ -233,6 +258,12 @@
               <div class="resize-handle sw" data-handle="sw"></div>
               <div class="resize-handle ne" data-handle="ne"></div>
               <div class="resize-handle nw" data-handle="nw"></div>
+            </div>
+            <div id="signOverlay" class="mark-overlay" style="display: none">
+              <img id="signImg" alt="sign" />
+            </div>
+            <div id="stampOverlay" class="mark-overlay" style="display: none">
+              <img id="stampImg" alt="stamp" />
             </div>
           </div>
         </div>

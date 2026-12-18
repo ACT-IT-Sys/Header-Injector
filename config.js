@@ -22,6 +22,37 @@ window.APP_CONFIG = {
   // Non-overlap mode: padding (points) above and below the header inside the added band
   bandPadding: 6,
 
+  // Paper size fitting (aspect-locked, never crop)
+  // F4 portrait ≈ 210 × 330 mm. Points: 1 mm = 72/25.4 ≈ 2.8346 pt
+  paperSizes: {
+    F4: { width: 595.28, height: 935.43 }, // 210 × 330 mm
+    A4: { width: 595.28, height: 841.89 }, // 210 × 297 mm
+    Letter: { width: 612, height: 792 }, // 8.5 × 11 in
+  },
+  defaultPaper: "A4",
+  // true = scale content to fit inside selected paper (prefer height, fall back to width if needed)
+  fitToPaper: true,
+
+  // Sign & Stamp (free-drag marks)
+  // Coordinates are in points relative to the output page (bottom-left origin).
+  // x,y = bottom-left of the mark; w = width (height follows aspect).
+  sign: {
+    enabled: true,
+    global: true, // true = one position for all pages; false = per-page
+    imageUrl: "assets/L2.png",
+    defaultW: 120, // points
+    defaultX: 440, // near right on F4 (~595 wide)
+    defaultY: 40, // near bottom
+  },
+  stamp: {
+    enabled: true,
+    global: true,
+    imageUrl: "assets/ACSA.png",
+    defaultW: 160,
+    defaultX: 40, // near left
+    defaultY: 40, // near bottom
+  },
+
   // Page targeting defaults
   defaultPagesMode: "all", // "all" | "first" | "last" | "specific"
   defaultSpecificPages: "", // e.g. "1,4,5,8" (1-based)
@@ -37,7 +68,7 @@ window.APP_CONFIG = {
     {
       id: "h1",
       name: "ACT Global Header",
-      imageUrl: "H1.png",
+      imageUrl: "assets/H1.png",
     },
     {
       id: "sample-banner",
